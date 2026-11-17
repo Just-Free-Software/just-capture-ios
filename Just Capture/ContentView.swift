@@ -178,11 +178,22 @@ private struct SignInView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     feature("icloud.and.arrow.up.fill", "As you record, each clip is uploaded to your Google Drive when you have a connection.")
                     feature("envelope.badge.fill", "The people you choose get an email with a link to watch.")
+                    feature("exclamationmark.triangle.fill", "Just Capture doesn't contact emergency services. If you're in danger, call your local emergency number.")
                 }
                 .padding(.top, 40)
                 .padding(.horizontal, 36)
                 
                 Spacer()
+                
+                // Right above the button, so signing in clearly means agreeing
+                // to the terms; a link off to the side may not hold up.
+                Text(agreementText)
+                    .font(.caption)
+                    .foregroundStyle(Theme.secondaryText)
+                    .tint(.white)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 40)
+                    .padding(.bottom, 14)
                 
                 Button(action: onSignIn) {
                     HStack(spacing: 10) {
@@ -209,14 +220,21 @@ private struct SignInView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 40)
                     .padding(.top, 14)
-
-                Link("Privacy Policy", destination: AppConfig.privacyPolicyURL)
-                    .font(.caption)
-                    .foregroundStyle(Theme.secondaryText)
-                    .padding(.top, 8)
                     .padding(.bottom, 24)
             }
         }
+    }
+    
+    private var agreementText: AttributedString {
+        var text = AttributedString("By continuing, you agree to the ")
+        var terms = AttributedString("Terms of Use")
+        terms.link = AppConfig.termsURL
+        terms.underlineStyle = .single
+        var privacy = AttributedString("Privacy Policy")
+        privacy.link = AppConfig.privacyPolicyURL
+        privacy.underlineStyle = .single
+        text += terms + AttributedString(" and ") + privacy + AttributedString(".")
+        return text
     }
     
     private func feature(_ systemImage: String, _ text: String) -> some View {
