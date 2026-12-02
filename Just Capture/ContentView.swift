@@ -232,7 +232,7 @@ private struct SignInView: View {
     
     private var agreementText: AttributedString {
         var text = AttributedString("By continuing, you agree to the ")
-        var terms = AttributedString("Terms of Use")
+        var terms = AttributedString("Terms of Service")
         terms.link = AppConfig.termsURL
         terms.underlineStyle = .single
         var privacy = AttributedString("Privacy Policy")

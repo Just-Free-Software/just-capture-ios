@@ -110,7 +110,7 @@ struct SettingsView: View {
                         LabeledContent("Version", value: appVersion)
                         Link("Website", destination: AppConfig.homepageURL)
                         Link("Privacy Policy", destination: AppConfig.privacyPolicyURL)
-                        Link("Terms of Use", destination: AppConfig.termsURL)
+                        Link("Terms of Service", destination: AppConfig.termsURL)
                     } header: {
                         Text("About")
                     } footer: {
@@ -142,7 +142,11 @@ struct SettingsView: View {
                         Button("Done") { focusedField = nil }
                     }
                 }
-                .sheet(isPresented: $showHelp) { SettingsHelpView() }
+                // A full-height sheet, so the help can be read without dragging it up.
+                .sheet(isPresented: $showHelp) {
+                    SettingsHelpView()
+                        .presentationDetents([.large])
+                }
                 .task(id: scrollTarget) {
                     guard let target = scrollTarget else { return }
                     // The first time the tab is opened the form hasn't been laid
