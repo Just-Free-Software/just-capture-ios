@@ -156,7 +156,7 @@ struct RecordingView: View {
             VStack(spacing: 8) {
                 HStack(spacing: 8) {
                     readinessPill(
-                        systemImage: "externaldrive.fill",
+                        systemImage: "icloud.fill",
                         text: driveStorageText,
                         color: driveStorageColor,
                         accessibilityLabel: driveStorageAccessibilityLabel,
@@ -306,7 +306,7 @@ struct RecordingView: View {
         if uploadManager.storageExceeded {
             NoticeBanner(
                 style: .warning,
-                systemImage: "externaldrive.badge.exclamationmark",
+                systemImage: "exclamationmark.icloud.fill",
                 title: "Google Drive is full",
                 message: "Clips are kept on this phone, and the app will try uploading them again once you free up space."
             )

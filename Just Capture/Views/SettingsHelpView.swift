@@ -45,8 +45,13 @@ struct SettingsHelpView: View {
             .background(Theme.background.ignoresSafeArea())
             .navigationTitle("How It Works")
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                // A chevron rather than "Done": nothing here is being
+                // confirmed, the sheet just slides back down.
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { dismiss() } label: {
+                        Image(systemName: "chevron.down")
+                    }
+                    .accessibilityLabel("Close")
                 }
             }
         }
