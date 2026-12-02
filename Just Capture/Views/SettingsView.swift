@@ -114,7 +114,7 @@ struct SettingsView: View {
                     } header: {
                         Text("About")
                     } footer: {
-                        Text("Just Capture records in short clips and tries to upload each one to your Google Drive as it goes.\n\nJust Capture doesn't contact emergency services. If you're in danger, call your local emergency number.")
+                        Text("Just Capture doesn't contact emergency services. If you're in danger, call your local emergency number.")
                     }
                 }
                 .navigationTitle("Settings")
