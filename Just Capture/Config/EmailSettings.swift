@@ -4,7 +4,23 @@ import Foundation
 /// UserDefaults. Keys and defaults must match the `@AppStorage` declarations
 /// in SettingsView.
 struct EmailSettings {
-    static let defaultSubject = "I have started a recording"
+    /// Stands in for the sender in the subject; filled in when the email is sent.
+    static let nameToken = "[your_name]"
+    static let defaultSubject = "\(nameToken) started a recording"
+    /// Defaults from earlier builds. Settings saves the default into
+    /// UserDefaults, so these count as "not customised" and are replaced.
+    static let legacySubjects: Set<String> = ["I have started a broadcast"]
+
+    static func isDefaultSubject(_ subject: String) -> Bool {
+        subject.isEmpty || legacySubjects.contains(subject)
+    }
+
+    /// The subject with `nameToken` replaced by the signed-in Google profile
+    /// name, falling back to the email address.
+    func resolvedSubject(name: String?, email: String?) -> String {
+        let sender = [name, email].compactMap { $0?.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? "Someone"
+        return subject.replacingOccurrences(of: Self.nameToken, with: sender)
+    }
 
     /// Subject for the low- and full-storage emails, naming whose Drive needs clearing.
     static func storageSubject(name: String?, email: String?) -> String {
@@ -21,7 +37,6 @@ struct EmailSettings {
     var recipients: [String]
     var subject: String
     var note: String
-    var includeTime: Bool
     /// The app-wide location switch, not just an email option: when off, the
     /// app doesn't fetch location for recordings or emails.
     var locationEnabled: Bool
@@ -32,9 +47,8 @@ struct EmailSettings {
         return EmailSettings(
             alertsEnabled: (defaults.object(forKey: "emailAlertsEnabled") as? Bool) ?? true,
             recipients: parseRecipients(defaults.string(forKey: "emailRecipients") ?? ""),
-            subject: rawSubject.isEmpty ? defaultSubject : rawSubject,
+            subject: isDefaultSubject(rawSubject) ? defaultSubject : rawSubject,
             note: defaults.string(forKey: "emailNote")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
-            includeTime: (defaults.object(forKey: "includeTimeInEmail") as? Bool) ?? true,
             locationEnabled: (defaults.object(forKey: "locationEnabled") as? Bool) ?? true
         )
     }

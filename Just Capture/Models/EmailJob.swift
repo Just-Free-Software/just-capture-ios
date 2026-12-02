@@ -15,7 +15,6 @@ class EmailJob: Identifiable, Codable {
     var recipients: [String]
     var subject: String
     var bodyNote: String
-    var includeTime: Bool
     /// When true and no coordinates were known at enqueue time, the queue fills
     /// them in from a fresh fix right before sending.
     var includeLocation: Bool
@@ -38,7 +37,6 @@ class EmailJob: Identifiable, Codable {
         recipients: [String],
         subject: String,
         bodyNote: String,
-        includeTime: Bool,
         includeLocation: Bool,
         address: String?,
         latitude: Double?,
@@ -50,7 +48,6 @@ class EmailJob: Identifiable, Codable {
         self.recipients = recipients
         self.subject = subject
         self.bodyNote = bodyNote
-        self.includeTime = includeTime
         self.includeLocation = includeLocation
         self.address = address
         self.latitude = latitude
@@ -63,7 +60,7 @@ class EmailJob: Identifiable, Codable {
     // The `var`s carry underscores because that is what @Observable calls
     // their storage, and so what jobs already on disk use as keys.
     private enum CodingKeys: String, CodingKey {
-        case id, sessionId, createdAt, _recipients, _subject, _bodyNote, _includeTime
+        case id, sessionId, createdAt, _recipients, _subject, _bodyNote
         case _includeLocation, _address, _latitude, _longitude, _status, _attempts, _lastAttemptAt
         case _needsLinkFollowUp, _isLinkFollowUp
     }
@@ -80,7 +77,6 @@ class EmailJob: Identifiable, Codable {
         _recipients = try values.decode([String].self, forKey: ._recipients)
         _subject = try values.decode(String.self, forKey: ._subject)
         _bodyNote = try values.decode(String.self, forKey: ._bodyNote)
-        _includeTime = try values.decode(Bool.self, forKey: ._includeTime)
         _includeLocation = try values.decodeIfPresent(Bool.self, forKey: ._includeLocation) ?? false
         _address = try values.decodeIfPresent(String.self, forKey: ._address)
         _latitude = try values.decodeIfPresent(Double.self, forKey: ._latitude)

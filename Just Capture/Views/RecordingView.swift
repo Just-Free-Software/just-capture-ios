@@ -17,7 +17,7 @@ struct RecordingView: View {
     @AppStorage("emailAlertsEnabled") private var emailAlertsEnabled: Bool = true
     @AppStorage("emailRecipients") private var emailRecipients: String = ""
     @AppStorage("locationEnabled") private var locationEnabled: Bool = true
-    @AppStorage("chunkDuration") private var chunkDuration: Double = 30
+    @AppStorage("chunkDuration") private var chunkDuration: Double = AppConfig.defaultChunkDuration
     @State private var showLowStorageConfirm = false
     @State private var deviceFreeBytes: Int64?
     @State private var showOutOfStorageAlert = false
@@ -182,7 +182,7 @@ struct RecordingView: View {
                 VStack(spacing: 2) {
                     Text("Recording in \(Int(chunkDuration))-second clips")
                         .foregroundStyle(Theme.secondaryText)
-                    Text(recipientCount > 0 ? "Ready to email \(recipientCount) contact\(recipientCount == 1 ? "" : "s")" : "No contacts to email")
+                    Text(recipientCount > 0 ? "Ready to email \(recipientCount) contact\(recipientCount == 1 ? "" : "s")" : (emailAlertsEnabled ? "Add contacts to notify" : "Notifications off"))
                         // Yellow only when notifications are on with nobody to
                         // send to; switching them off is a choice.
                         .foregroundStyle(recipientCount == 0 && emailAlertsEnabled ? Theme.warning : Theme.secondaryText)
@@ -703,7 +703,7 @@ struct RecordingView: View {
             print("Email alerts are disabled or have no recipients.")
             return
         }
-        enqueueEmail(for: session, subject: settings.subject, note: settings.note, settings: settings)
+        enqueueEmail(for: session, subject: settings.resolvedSubject(name: authManager.userName, email: authManager.userEmail), note: settings.note, settings: settings)
     }
     
     private func enqueueEmail(for session: RecordingSession, subject: String, note: String, settings: EmailSettings) {
@@ -713,7 +713,6 @@ struct RecordingView: View {
             recipients: settings.recipients,
             subject: subject,
             bodyNote: note,
-            includeTime: settings.includeTime,
             includeLocation: settings.locationEnabled,
             authManager: authManager
         )

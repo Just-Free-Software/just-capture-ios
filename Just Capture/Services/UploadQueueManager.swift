@@ -31,6 +31,9 @@ class UploadQueueManager {
     private var finishedWhileReconnecting: Set<UUID>?
     /// Clips being deleted, whose cancelled uploads shouldn't be retried.
     private var cancelledUploads: Set<UUID> = []
+    /// Busy or failing replies from Google in a row, per clip, for backoff.
+    /// These don't use up the clip's tries, so they're counted separately.
+    private var serverErrorStreaks: [UUID: Int] = [:]
     /// Sessions with a `prepareFolder` loop running, so repeated calls don't
     /// each start their own.
     private var folderPreparers: Set<String> = []
@@ -312,9 +315,17 @@ class UploadQueueManager {
                         await NetworkMonitor.shared.waitForRestoredConnection(upTo: RetryPolicy.maxDelay)
                         continue
                     }
+                    if (error as? DriveError)?.isTransientServerError == true {
+                        chunk.status = .pending
+                        chunk.uploadProgress = 0
+                        let delay = serverErrorDelay(for: chunk)
+                        print("Google was busy preparing chunk \(chunk.index + 1), retrying in \(Int(delay))s: \(Self.describe(error))")
+                        await NetworkMonitor.shared.waitForRestoredConnection(upTo: delay)
+                        continue
+                    }
                     let attempt = recordFailedAttempt(for: chunk)
                     guard attempt < RetryPolicy.maxAttempts else {
-                        markFailed(chunk, after: attempt, error: error.localizedDescription)
+                        markFailed(chunk, after: attempt, error: Self.describe(error))
                         uploadTasks.removeValue(forKey: chunk.id)
                         onWorkChanged?()
                         return
@@ -395,6 +406,22 @@ class UploadQueueManager {
         return attempt
     }
 
+    /// Backoff for the next retry after Google answered busy or with a server
+    /// error, growing with each one in a row.
+    private func serverErrorDelay(for chunk: VideoChunk) -> TimeInterval {
+        let streak = (serverErrorStreaks[chunk.id] ?? 0) + 1
+        serverErrorStreaks[chunk.id] = streak
+        return RetryPolicy.delay(forAttempt: streak)
+    }
+
+    /// An error as shown on a clip: specific enough to act on, short enough to read.
+    nonisolated private static func describe(_ error: Error) -> String {
+        if let urlError = error as? URLError {
+            return "\(urlError.localizedDescription) (code \(urlError.code.rawValue))"
+        }
+        return error.localizedDescription
+    }
+
     private func markFailed(_ chunk: VideoChunk, after attempt: Int, error: String) {
         chunk.status = .failed
         chunk.uploadProgress = 0
@@ -408,6 +435,7 @@ class UploadQueueManager {
         chunk.uploadProgress = 1
         chunk.uploadSessionURL = nil
         chunk.uploadAttempts = nil
+        serverErrorStreaks.removeValue(forKey: chunk.id)
         storageExceeded = false
         sessionStore?.save()
         onChunkUploaded?(chunk)
@@ -457,9 +485,22 @@ class UploadQueueManager {
         }
         // A reply with no connection problem behind it still counts, so a
         // permanent rejection can't turn into a loop of full uploads.
-        let reason = finished.error?.localizedDescription ?? "HTTP \(finished.statusCode ?? 0)"
+        let reason: String
+        if let status = finished.statusCode {
+            reason = DriveError.describe(status: status, reason: GoogleDriveService.errorReason(from: finished.body))
+        } else {
+            reason = finished.error.map(Self.describe) ?? "No reply from Google"
+        }
         if finished.statusCode == nil, let error = finished.error, RetryPolicy.isOffline(error) {
             enqueue(chunk: chunk, session: session, authManager: authManager)
+            return
+        }
+        // Google was busy or had a hiccup. The retry asks Drive how much
+        // arrived and sends only the rest, so waiting costs nothing.
+        if let status = finished.statusCode, DriveError.uploadFailed(status: status, reason: nil).isTransientServerError {
+            let delay = serverErrorDelay(for: chunk)
+            print("Google was busy uploading chunk \(chunk.index + 1), continuing in \(Int(delay))s: \(reason)")
+            enqueue(chunk: chunk, session: session, authManager: authManager, after: delay)
             return
         }
         let attempt = recordFailedAttempt(for: chunk)

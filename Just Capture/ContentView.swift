@@ -178,7 +178,6 @@ private struct SignInView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     feature("icloud.and.arrow.up.fill", "As you record, each clip is uploaded to your Google Drive when you have a connection.")
                     feature("envelope.badge.fill", "The people you choose get an email with a link to watch.")
-                    feature("exclamationmark.triangle.fill", "Just Capture doesn't contact emergency services. If you're in danger, call your local emergency number.")
                 }
                 .padding(.top, 40)
                 .padding(.horizontal, 36)
@@ -200,7 +199,13 @@ private struct SignInView: View {
                         if isAuthenticating {
                             ProgressView().tint(.black)
                         } else {
-                            Image(systemName: "person.crop.circle.fill")
+                            // Google's "G" logo, which its branding rules require
+                            // on a sign-in button. Decorative: the text says it all.
+                            Image("GoogleG")
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 20, height: 20)
+                                .accessibilityHidden(true)
                         }
                         Text(isAuthenticating ? "Signing in…" : "Continue with Google")
                     }
