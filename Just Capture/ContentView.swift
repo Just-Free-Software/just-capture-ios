@@ -176,8 +176,9 @@ private struct SignInView: View {
                     .padding(.top, 4)
                 
                 VStack(alignment: .leading, spacing: 18) {
-                    feature("icloud.and.arrow.up.fill", "As you record, each clip is uploaded to your Google Drive when you have a connection.")
-                    feature("envelope.badge.fill", "The people you choose get an email with a link to watch.")
+                    feature("icloud.and.arrow.up.fill", "Uploads to Google Drive as you record")
+                    feature("wifi.slash", "No connection? Saves your recording and tries again later")
+                    feature("envelope.badge.fill", "Emails your recipients a link to the Drive folder")
                 }
                 .padding(.top, 40)
                 .padding(.horizontal, 36)
@@ -218,14 +219,7 @@ private struct SignInView: View {
                 .buttonStyle(.plain)
                 .disabled(isAuthenticating)
                 .padding(.horizontal, 24)
-                
-                Text("Just Capture asks for permission to save to Drive and send email from your Gmail account.")
-                    .font(.caption)
-                    .foregroundStyle(Theme.tertiaryText)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 40)
-                    .padding(.top, 14)
-                    .padding(.bottom, 24)
+                .padding(.bottom, 24)
             }
         }
     }
