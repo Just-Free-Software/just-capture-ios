@@ -14,10 +14,7 @@ enum AppConfig {
     /// "anyone with the link". Restrict it to the Drive API and this app's
     /// bundle ID in Cloud Console; it ships in the app, so treat it as public.
     static let driveAPIKey = "AIzaSyBRjrEWpSUE80PWNgTGPUPFS-uw1WzYJag"
-    static let authorizationEndpoint = "https://accounts.google.com/o/oauth2/v2/auth"
-    static let tokenEndpoint = "https://oauth2.googleapis.com/token"
-    static let userInfoEndpoint = "https://www.googleapis.com/oauth2/v2/userinfo"
-    static let defaultChunkDuration: TimeInterval = 30
+    static let defaultChunkDuration: TimeInterval = 10
     static let maxConcurrentUploads: Int = 2
     static let videoWidth: Int = 1920
     static let videoHeight: Int = 1080

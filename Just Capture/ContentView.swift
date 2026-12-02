@@ -184,12 +184,28 @@ private struct SignInView: View {
                 
                 Spacer()
                 
+                // Right above the button, so signing in clearly means agreeing
+                // to the terms; a link off to the side may not hold up.
+                Text(agreementText)
+                    .font(.caption)
+                    .foregroundStyle(Theme.secondaryText)
+                    .tint(.white)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 40)
+                    .padding(.bottom, 14)
+                
                 Button(action: onSignIn) {
                     HStack(spacing: 10) {
                         if isAuthenticating {
                             ProgressView().tint(.black)
                         } else {
-                            Image(systemName: "person.crop.circle.fill")
+                            // Google's "G" logo, which its branding rules require
+                            // on a sign-in button. Decorative: the text says it all.
+                            Image("GoogleG")
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 20, height: 20)
+                                .accessibilityHidden(true)
                         }
                         Text(isAuthenticating ? "Signing in…" : "Continue with Google")
                     }
@@ -209,18 +225,21 @@ private struct SignInView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 40)
                     .padding(.top, 14)
-
-                HStack(spacing: 8) {
-                    Link("Privacy Policy", destination: AppConfig.privacyPolicyURL)
-                    Text("·").foregroundStyle(Theme.tertiaryText)
-                    Link("Terms of Service", destination: AppConfig.termsURL)
-                }
-                .font(.caption)
-                .foregroundStyle(Theme.secondaryText)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
+                    .padding(.bottom, 24)
             }
         }
+    }
+    
+    private var agreementText: AttributedString {
+        var text = AttributedString("By continuing, you agree to the ")
+        var terms = AttributedString("Terms of Service")
+        terms.link = AppConfig.termsURL
+        terms.underlineStyle = .single
+        var privacy = AttributedString("Privacy Policy")
+        privacy.link = AppConfig.privacyPolicyURL
+        privacy.underlineStyle = .single
+        text += terms + AttributedString(" and ") + privacy + AttributedString(".")
+        return text
     }
     
     private func feature(_ systemImage: String, _ text: String) -> some View {

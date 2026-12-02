@@ -14,6 +14,8 @@ enum DriveError: LocalizedError, Equatable {
     case apiKeyMissing
     case apiKeyRejected
     case readFailed(status: Int, reason: String?)
+    /// An upload request got an error reply; `reason` is from Drive's error body.
+    case uploadFailed(status: Int, reason: String?)
 
     var errorDescription: String? {
         switch self {
@@ -31,7 +33,20 @@ enum DriveError: LocalizedError, Equatable {
             return "Google rejected this app's API key. Check its restrictions in Cloud Console."
         case .readFailed(let status, let reason):
             return "Google Drive returned an error (\(reason ?? "HTTP \(status)"))."
+        case .uploadFailed(let status, let reason):
+            return "Google Drive rejected the upload (\(Self.describe(status: status, reason: reason)))."
         }
+    }
+
+    static func describe(status: Int, reason: String?) -> String {
+        reason.map { "HTTP \(status): \($0)" } ?? "HTTP \(status)"
+    }
+
+    /// Google's server was busy or had a hiccup. Its guidance for resumable
+    /// uploads is to wait and continue, so these shouldn't use up a clip's tries.
+    var isTransientServerError: Bool {
+        if case .uploadFailed(let status, _) = self { return status == 429 || (500...599).contains(status) }
+        return false
     }
 }
 
@@ -182,6 +197,9 @@ enum GoogleDriveService {
         let (initiateData, response) = try await URLSession.shared.data(for: initiateRequest)
         guard let httpResponse = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         try throwIfQuotaExceeded(data: initiateData, statusCode: httpResponse.statusCode)
+        guard (200...299).contains(httpResponse.statusCode) else {
+            throw DriveError.uploadFailed(status: httpResponse.statusCode, reason: errorReason(from: initiateData))
+        }
         guard let resumableURLString = httpResponse.value(forHTTPHeaderField: "Location"),
               let resumableURL = URL(string: resumableURLString) else {
             throw URLError(.badServerResponse)
@@ -213,7 +231,21 @@ enum GoogleDriveService {
             return .expired
         default:
             try throwIfQuotaExceeded(data: data, statusCode: httpResponse.statusCode)
-            throw URLError(.badServerResponse)
+            throw DriveError.uploadFailed(status: httpResponse.statusCode, reason: errorReason(from: data))
+        }
+    }
+
+    /// Drive's short name for an error, plus its message when it has one,
+    /// e.g. "backendError: Backend Error".
+    static func errorReason(from data: Data) -> String? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let error = json["error"] as? [String: Any] else { return nil }
+        let reason = (error["errors"] as? [[String: Any]])?.first?["reason"] as? String ?? error["status"] as? String
+        let message = error["message"] as? String
+        switch (reason, message) {
+        case let (r?, m?) where r != m: return "\(r): \(m)"
+        case let (r?, _): return r
+        case let (nil, m): return m
         }
     }
 

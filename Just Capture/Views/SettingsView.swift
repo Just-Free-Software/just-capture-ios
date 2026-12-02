@@ -13,12 +13,11 @@ struct SettingsView: View {
     @Environment(DriveStorageManager.self) var driveStorageManager
     @Environment(UploadQueueManager.self) var uploadManager
 
-    @AppStorage("chunkDuration") private var chunkDuration: Double = 30
+    @AppStorage("chunkDuration") private var chunkDuration: Double = AppConfig.defaultChunkDuration
     @AppStorage("emailRecipients") private var emailRecipients: String = ""
     @AppStorage("emailSubject") private var emailSubject: String = ""
     @AppStorage("emailNote") private var emailNote: String = ""
     @AppStorage("emailAlertsEnabled") private var emailAlertsEnabled: Bool = true
-    @AppStorage("includeTimeInEmail") private var includeTimeInEmail: Bool = true
     @AppStorage("locationEnabled") private var locationEnabled: Bool = true
     @FocusState private var focusedField: Field?
 
@@ -98,6 +97,7 @@ struct SettingsView: View {
         NavigationStack {
             ScrollViewReader { proxy in
                 Form {
+                    titleRow
                     accountSection
                     recordingSection
                     emailSection
@@ -114,10 +114,13 @@ struct SettingsView: View {
                     } header: {
                         Text("About")
                     } footer: {
-                        Text("Just Capture records in short clips and tries to upload each one to your Google Drive as it goes.")
+                        Text("Just Capture records in short clips and tries to upload each one to your Google Drive as it goes.\n\nJust Capture doesn't contact emergency services. If you're in danger, call your local emergency number.")
                     }
                 }
                 .navigationTitle("Settings")
+                // The title row at the top of the form replaces the bar, so the
+                // help button can sit on the same line as the title.
+                .toolbar(.hidden, for: .navigationBar)
                 .scrollContentBackground(.hidden)
                 .background(Theme.background.ignoresSafeArea())
                 .scrollDismissesKeyboard(.interactively)
@@ -126,7 +129,7 @@ struct SettingsView: View {
                 .onAppear {
                     loadRecipients()
                     Task { deviceFreeBytes = await DeviceStorage.availableBytes() }
-                    if emailSubject.isEmpty {
+                    if EmailSettings.isDefaultSubject(emailSubject) {
                         emailSubject = EmailSettings.defaultSubject
                     }
                     if authManager.isSignedIn {
@@ -134,12 +137,6 @@ struct SettingsView: View {
                     }
                 }
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { showHelp = true } label: {
-                            Image(systemName: "questionmark.circle")
-                        }
-                        .accessibilityLabel("How it works")
-                    }
                     ToolbarItemGroup(placement: .keyboard) {
                         Spacer()
                         Button("Done") { focusedField = nil }
@@ -149,11 +146,6 @@ struct SettingsView: View {
                 .sheet(isPresented: $showHelp) {
                     SettingsHelpView()
                         .presentationDetents([.large])
-                }
-                .confirmationDialog("Sign out of Google?", isPresented: $showSignOutConfirm, titleVisibility: .visible) {
-                    Button("Sign Out", role: .destructive) { authManager.signOut() }
-                } message: {
-                    Text("Recording stops, and uploads and notification emails pause until you sign back in.")
                 }
                 .task(id: scrollTarget) {
                     guard let target = scrollTarget else { return }
@@ -169,6 +161,37 @@ struct SettingsView: View {
     }
 
     // MARK: - Sections
+
+    /// "Settings" with the help button beside it, standing in for the
+    /// navigation bar's large title, which can't hold a button on its line.
+    private var titleRow: some View {
+        Section {
+            HStack {
+                Text("Settings")
+                    .font(.largeTitle.bold())
+                    .foregroundStyle(.white)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button {
+                    showHelp = true
+                } label: {
+                    // Drawn like the navigation-bar button it replaces: the
+                    // same icon in a glass circle, a little larger.
+                    Image(systemName: "questionmark.circle")
+                        .font(.system(size: 24, weight: .medium))
+                        .foregroundStyle(Theme.accent)
+                        .frame(width: 48, height: 48)
+                        .contentShape(Circle())
+                        .glassEffect(.regular.interactive(), in: .circle)
+                }
+                // Plain, so only the button is tappable, not the whole row.
+                .buttonStyle(.plain)
+                .accessibilityLabel("How It Works")
+            }
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+        }
+    }
 
     private var accountSection: some View {
         Section {
@@ -199,6 +222,13 @@ struct SettingsView: View {
 
             Button("Sign Out", role: .destructive) {
                 showSignOutConfirm = true
+            }
+            // Attached to the button so iOS shows the dialog coming from it,
+            // not from the middle of the screen.
+            .confirmationDialog("Sign out of Google?", isPresented: $showSignOutConfirm, titleVisibility: .visible) {
+                Button("Sign Out", role: .destructive) { authManager.signOut() }
+            } message: {
+                Text("Recording stops, and uploads and notification emails pause until you sign back in.")
             }
         } header: {
             Text("Account")
@@ -232,8 +262,6 @@ struct SettingsView: View {
                 .id(SettingsSection.location)
         } header: {
             Text("Recording")
-        } footer: {
-            Text("Each clip starts uploading as soon as it ends. Your location is saved when you start recording and at the end of each clip. The origin location is also included in the notification email.")
         }
     }
 
@@ -297,13 +325,9 @@ struct SettingsView: View {
                     Text("Check \(invalidRecipients.joined(separator: ", ")) — \(invalidRecipients.count == 1 ? "it doesn't" : "they don't") look like an email address.")
                         .foregroundStyle(Theme.record)
                 } else if recipients.isEmpty {
-                    Text("Add at least one person to email when you start recording.")
+                    Text("Add people to email when you start recording, or turn off email notifications to dismiss this warning.")
                         .foregroundStyle(Theme.warning)
-                } else {
-                    Text("When you start recording, \(recipients.count == 1 ? "1 person gets" : "\(recipients.count) people get") an email with a link to the live recording in your Google Drive.")
                 }
-            } else {
-                Text("No one will be notified when you start recording.")
             }
         }
     }
@@ -329,16 +353,23 @@ struct SettingsView: View {
 
     private var emailContentSection: some View {
         Section {
-            TextField("Subject", text: $emailSubject, prompt: Text(EmailSettings.defaultSubject))
+            // Vertical so a long subject wraps at large text sizes instead of
+            // scrolling out of view. That also lets Return type a newline,
+            // which a subject can't hold, so Return ends editing instead.
+            TextField("Subject", text: $emailSubject, prompt: Text(EmailSettings.defaultSubject), axis: .vertical)
                 .focused($focusedField, equals: .subject)
+                .submitLabel(.done)
+                .onChange(of: emailSubject) { _, new in
+                    if new.contains(where: \.isNewline) {
+                        emailSubject = new.filter { !$0.isNewline }
+                        focusedField = nil
+                    }
+                }
             TextField("Message (optional)", text: $emailNote, axis: .vertical)
                 .lineLimit(2...5)
                 .focused($focusedField, equals: .note)
-            Toggle("Include start time", isOn: $includeTimeInEmail)
         } header: {
             Text("Email Content")
-        } footer: {
-            Text("A second email is sent if your Google Drive gets close to full while recording. Make sure your contacts can add storage to your account if that happens.")
         }
     }
 
@@ -379,7 +410,9 @@ struct SettingsView: View {
         } header: {
             Text("Storage")
         } footer: {
-            Text(storageFooter)
+            if let seconds = driveStorageManager.estimatedRecordingSeconds {
+                Text("Enough space for about \(DriveStorageManager.formatRecordingTime(seconds)) of recording.")
+            }
         }
     }
 
@@ -405,19 +438,6 @@ struct SettingsView: View {
         return DeviceStorage.isLow(availableBytes: deviceFreeBytes, bytesPerSecond: driveStorageManager.bytesPerSecondEstimate)
     }
 
-    private var storageFooter: String {
-        var parts: [String] = []
-        if let seconds = driveStorageManager.estimatedRecordingSeconds {
-            parts.append("Enough space for about \(DriveStorageManager.formatRecordingTime(seconds)) of recording.")
-        }
-        parts.append("Clips stay on this phone after uploading.")
-        if isDeviceStorageLow {
-            parts.append("Your iPhone is running low on space; delete old sessions in My Clips to make room for new recordings.")
-        }
-        parts.append("Clips in Google Drive are never deleted by the app.")
-        return parts.joined(separator: " ")
-    }
-
     // MARK: - Actions
 
     private func sendTestEmail() {
@@ -429,9 +449,9 @@ struct SettingsView: View {
                 let token = try await authManager.validAccessToken()
                 try await GmailService.sendEmergencyEmail(
                     to: settings.recipients,
-                    subject: "[Test] " + settings.subject,
+                    subject: "[Test] " + settings.resolvedSubject(name: authManager.userName, email: authManager.userEmail),
                     bodyNote: "This is a test from Just Capture. A real notification also includes a link to your recording in Google Drive." + (settings.note.isEmpty ? "" : "\n\n" + settings.note),
-                    startedAt: settings.includeTime ? Date() : nil,
+                    startedAt: Date(),
                     address: nil,
                     latitude: nil,
                     longitude: nil,

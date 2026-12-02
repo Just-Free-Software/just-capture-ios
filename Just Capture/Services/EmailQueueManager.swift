@@ -94,7 +94,6 @@ class EmailQueueManager {
         recipients: [String],
         subject: String,
         bodyNote: String,
-        includeTime: Bool,
         includeLocation: Bool,
         authManager: GoogleAuthManager
     ) -> EmailJob {
@@ -104,7 +103,6 @@ class EmailQueueManager {
             recipients: recipients,
             subject: subject,
             bodyNote: bodyNote,
-            includeTime: includeTime,
             includeLocation: includeLocation,
             address: location.flatMap { locationManager?.address(for: $0) },
             latitude: location?.coordinate.latitude,
@@ -143,7 +141,6 @@ class EmailQueueManager {
                 recipients: original.recipients,
                 subject: "Recording link: \(original.subject)",
                 bodyNote: "The link to the recording wasn't ready when the first email went out. Here it is.",
-                includeTime: original.includeTime,
                 includeLocation: false,
                 address: nil,
                 latitude: nil,
@@ -247,7 +244,7 @@ class EmailQueueManager {
                         to: job.recipients,
                         subject: job.subject,
                         bodyNote: job.bodyNote,
-                        startedAt: job.includeTime ? job.createdAt : nil,
+                        startedAt: job.createdAt,
                         address: job.address,
                         latitude: job.latitude,
                         longitude: job.longitude,

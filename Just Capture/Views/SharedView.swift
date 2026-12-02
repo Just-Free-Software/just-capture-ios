@@ -38,7 +38,7 @@ struct SharedView: View {
 
                 Section {
                     if store.folders.isEmpty {
-                        Text("Folders you open appear here and stay on this phone, so you can watch them again without downloading.")
+                        Text("Recordings you open are saved here.")
                             .font(.subheadline)
                             .foregroundStyle(Theme.secondaryText)
                             .card()
@@ -109,11 +109,8 @@ struct SharedView: View {
 
     private var addCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Open a shared folder")
-                .font(.headline)
-                .foregroundStyle(.white)
-            Text("Paste a Google Drive folder link someone sent you. It must be shared as \"Anyone with the link\".")
-                .font(.caption)
+            Text("Paste the link from a Just Capture email to watch a recording someone else made.")
+                .font(.subheadline)
                 .foregroundStyle(Theme.secondaryText)
             HStack(spacing: 8) {
                 TextField("drive.google.com/drive/folders/…", text: $linkText)

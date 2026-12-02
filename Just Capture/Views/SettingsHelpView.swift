@@ -28,7 +28,7 @@ struct SettingsHelpView: View {
                         row("envelope.fill", "An email when you start",
                             "The people you add get an email from your Gmail with a link to your recording.")
                         row("text.bubble.fill", "What it says",
-                            "When you started if Include start time is on, your message, and your location if it's on.")
+                            "When you started, your message, and your location if it's on. Type [your_name] in the subject and it shows your name.")
                         row("exclamationmark.icloud.fill", "If your Drive fills up",
                             "They get an email when it's almost full, or once it's full. Just Capture keeps trying, so if space is freed or someone adds storage to your Google account, like whoever manages your family plan, the rest of your clips upload on their own. This works as long as your phone is on and the app hasn't been force-quit.")
                     }
