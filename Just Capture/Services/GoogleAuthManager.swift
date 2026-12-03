@@ -27,6 +27,9 @@ class GoogleAuthManager {
     /// for recording, and `validAccessToken` tries again when uploads need it.
     @MainActor
     func restoreSignIn() async {
+        // The SDK runs one sign-in at a time: a restore started while the
+        // user is mid sign-in would take over and leave theirs hanging.
+        guard !isAuthenticating else { return }
         if let restoreTask { return await restoreTask.value }
         let task = Task { @MainActor in
             defer { restoreTask = nil }
@@ -65,13 +68,17 @@ class GoogleAuthManager {
     /// because the keychain was unavailable when the app launched.
     @MainActor
     var canRestoreSignIn: Bool {
-        !isSignedIn && GIDSignIn.sharedInstance.hasPreviousSignIn()
+        !isSignedIn && !isAuthenticating && GIDSignIn.sharedInstance.hasPreviousSignIn()
     }
 
     @MainActor
     func signIn() async throws {
+        guard !isAuthenticating else { return }
         isAuthenticating = true
         defer { isAuthenticating = false }
+        // Let a restore already under way finish, so the two don't overlap.
+        if let restoreTask { await restoreTask.value }
+        if isSignedIn { return }
         
         guard let windowScene = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene })
