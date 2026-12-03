@@ -31,6 +31,12 @@ class EmailJob: Identifiable, Codable {
     /// never owe a follow-up of their own.
     var isLinkFollowUp = false
 
+    /// Not sent after `RetryPolicy.maxAttempts` tries. Sending never gives up,
+    /// but the job is flagged so a lasting problem can be seen and retried now.
+    var isStillTrying: Bool {
+        status != .sent && attempts >= RetryPolicy.maxAttempts
+    }
+
     init(
         createdAt: Date = Date(),
         sessionId: String,

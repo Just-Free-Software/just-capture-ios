@@ -10,34 +10,34 @@ struct SettingsHelpView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     section("Recording") {
                         row("video.fill", "Saved as you go",
-                            "Your video is saved in short clips. Each one uploads to your Google Drive as soon as it's done, so what's uploaded stays safe even if you lose your phone.")
+                            "Video is recorded in short clips, and each one uploads to your Google Drive as soon as it's done.")
+                        row("arrow.clockwise", "Uploads retry on their own",
+                            "If an upload fails, Just Capture keeps trying. If it still can't get through, tap Retry in My Clips.")
                         row("location.fill", "Your location",
-                            "With Save location on, the app notes where you are when you start and after each clip. It's kept on your phone and in your Drive.")
-                        row("cellularbars", "If your signal is bad",
-                            "Each clip is saved on your phone first, so nothing is lost while you're offline. Uploads and emails that don't go through are tried again, waiting a little longer each time, up to 20 minutes between tries. When your connection comes back, they start again right away. Anything still waiting keeps trying after you leave the app, as long as your phone is on and the app hasn't been force-quit, though iOS decides when that happens, so it can take a while.")
-                    }
-                    section("What Can Stop a Recording") {
-                        row("phone.fill", "Phone calls",
-                            "While you're on a call, the recording keeps going without sound, and the sound comes back when the call ends. If you answer a call and it fills the screen, recording stops. After a call, check that you're still recording.",
-                            tint: Theme.warning)
-                        row("lock.iphone", "Leaving the app",
-                            "Recording only works while Just Capture is on screen. Switching apps, going to the Home Screen, or locking your iPhone stops it. The screen stays on while you record, so it won't lock on its own. Clips you've already recorded still upload.",
+                            "With Save location on, where you are is saved with each recording, on your phone and in your Drive.")
+                        row("exclamationmark.triangle.fill", "Keep the app open",
+                            "Leaving the app or locking your phone stops recording. A phone call can too, so check afterward.",
                             tint: Theme.warning)
                     }
                     section("Notifying People") {
                         row("envelope.fill", "An email when you start",
-                            "The people you add get an email from your Gmail with a link to your recording.")
-                        row("text.bubble.fill", "What it says",
-                            "When you started, your message, and your location if it's on. Type [your_name] in the subject and it shows your name.")
+                            "The people you add get an email from your Gmail with a link to your recording, your message, and your location if it's on.")
                         row("exclamationmark.icloud.fill", "If your Drive fills up",
-                            "They get an email when it's almost full, or once it's full. Just Capture keeps trying, so if space is freed or someone adds storage to your Google account, like whoever manages your family plan, the rest of your clips upload on their own. This works as long as your phone is on and the app hasn't been force-quit.")
+                            "They're told, and the rest of your clips upload once there's space again.")
                     }
                     section("Storage") {
                         row("iphone", "Clips stay on your phone",
-                            "To free up space, delete old recordings in My Clips.")
-                        row("checkmark.icloud.fill", "Your Drive is never touched",
-                            "Just Capture never deletes anything from your Google Drive.")
+                            "Delete old recordings in My Clips to free up space.")
+                        row("checkmark.icloud.fill", "Your Drive copy stays",
+                            "Deleting a clip from My Clips doesn't delete its folder on Google Drive.")
                     }
+
+                    Link(destination: AppConfig.homepageURL) {
+                        Label("More details on the website", systemImage: "arrow.up.right.square")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .padding(.top, 16)
+                    .frame(maxWidth: .infinity)
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 32)

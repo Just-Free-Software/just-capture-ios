@@ -3,9 +3,9 @@ import Observation
 import CoreLocation
 
 /// Retry policy shared by the upload + email queues. Delays grow exponentially
-/// up to `maxDelay`, capping the inter-attempt gap so a transient outage
-/// doesn't turn into a freeze. Total budget across all `maxAttempts` is roughly
-/// the time to drain one full outage cycle.
+/// up to `maxDelay`, capping the gap so a transient outage doesn't turn into a
+/// freeze. Nothing gives up: after `maxAttempts` failed tries, work keeps
+/// retrying every `maxDelay` and is flagged as still trying in the UI.
 enum RetryPolicy {
     static let initialDelay: TimeInterval = 5
     static let maxDelay: TimeInterval = 1200      // 20 minutes
@@ -31,10 +31,9 @@ enum RetryPolicy {
 
 /// Persistent outbox for emergency-alert emails. Enqueued jobs are stored to
 /// disk so they survive a kill/relaunch mid-outage; on each launch unsent jobs
-/// are resumed. Each send is retried with exponential backoff up to
-/// `RetryPolicy.maxAttempts` tries while online; after that the job is left as
-/// `.failed` until the app next retries failed work or the user retries it from
-/// the dashboard.
+/// are resumed. Each send is retried with exponential backoff, then every
+/// `RetryPolicy.maxDelay`, until it goes out or the app stops running. Jobs
+/// past `RetryPolicy.maxAttempts` show as still trying, with a Retry button.
 @Observable
 class EmailQueueManager {
     var jobs: [EmailJob] = []
@@ -206,8 +205,8 @@ class EmailQueueManager {
         let task = Task { @MainActor in
             let background = BackgroundActivity(name: "Send alert email")
             defer { background.end() }
-            // Tries left are counted per run, unlike `job.attempts`, so a job
-            // restarted later isn't down to its last try. Offline tries don't count.
+            // Failures in this run, for backoff, so a job restarted later
+            // tries again soon. Offline tries don't count.
             var failures = 0
             while true {
                 guard !Task.isCancelled else { return }
@@ -271,13 +270,6 @@ class EmailQueueManager {
                         continue
                     }
                     failures += 1
-                    if failures >= RetryPolicy.maxAttempts {
-                        job.status = .failed
-                        self.save()
-                        self.activeTasks.removeValue(forKey: job.id)
-                        print("Email to \(job.recipients.joined(separator: ", ")) failed after \(failures) attempts: \(error.localizedDescription)")
-                        return
-                    }
                     job.status = .pending
                     self.save()
                     let delay = RetryPolicy.delay(forAttempt: failures)
