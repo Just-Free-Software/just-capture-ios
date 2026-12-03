@@ -54,44 +54,43 @@ class UploadQueueManager {
     private var activeUploads = 0
     private var slotWaiters: [CheckedContinuation<Void, Never>] = []
     
-    /// Backoff for re-checking Drive after the quota is exhausted. The first
-    /// re-check happens after a few minutes, then the interval doubles up to
-    /// a cap, so clips start uploading soon after someone frees up space.
-    static let storageRetryInitialDelay: TimeInterval = 5 * 60
-    static let storageRetryMaxDelay: TimeInterval = 15 * 60
-    static let storageRetryFactor: Double = 2
-    /// Every clip waiting on storage re-checks on its own timer, so they share
-    /// one quota request per this interval. A long backlog would otherwise
-    /// send a request per clip.
-    static let sharedQuotaCheckInterval: TimeInterval = 5 * 60
-    private var lastQuotaCheck: (date: Date, availableBytes: Int64?)?
-    private var quotaCheckTask: Task<Int64?, Error>?
+    /// While Drive is full, one shared check re-reads the free space on the
+    /// same schedule as other retries (`RetryPolicy`: 5 s, doubling to 20 min).
+    /// Every waiting clip waits on that check, so a backlog makes one request
+    /// per step rather than one per clip: at most one every 20 min once it
+    /// has settled. A returning connection cuts a wait short.
+    private var storageCheckTask: Task<Int64?, Error>?
+    /// Checks since Drive was last seen with room, for the backoff.
+    private var storageChecksWhileFull = 0
 
-    static func storageRetryDelay(forQuotaAttempt attempt: Int) -> TimeInterval {
-        var delay = storageRetryInitialDelay
-        for _ in 1..<max(1, attempt) { delay = min(storageRetryMaxDelay, delay * storageRetryFactor) }
-        return delay
-    }
-    
-    /// Free Drive space (nil means unlimited), from a recent check if there is
-    /// one. Failed checks aren't remembered, so the caller sees the error.
-    @MainActor
-    private func sharedAvailableBytes(authManager: GoogleAuthManager) async throws -> Int64? {
-        if let last = lastQuotaCheck, Date().timeIntervalSince(last.date) < Self.sharedQuotaCheckInterval {
-            return last.availableBytes
-        }
-        if let quotaCheckTask {
-            return try await quotaCheckTask.value
-        }
+    /// Waits for the next shared check and returns the free space it found
+    /// (nil means unlimited).
+    private func nextStorageCheck(authManager: GoogleAuthManager) async throws -> Int64? {
+        if let storageCheckTask { return try await storageCheckTask.value }
+        storageChecksWhileFull += 1
+        let delay = RetryPolicy.delay(forAttempt: storageChecksWhileFull)
         let task = Task { @MainActor in
-            defer { quotaCheckTask = nil }
+            defer { self.storageCheckTask = nil }
+            await NetworkMonitor.shared.waitForRestoredConnection(upTo: delay)
             let token = try await authManager.validAccessToken()
-            let available = try await GoogleDriveService.getStorageQuota(accessToken: token).availableBytes
-            lastQuotaCheck = (Date(), available)
-            return available
+            return try await GoogleDriveService.getStorageQuota(accessToken: token).availableBytes
         }
-        quotaCheckTask = task
+        storageCheckTask = task
         return try await task.value
+    }
+
+    /// Returns once the clip fits in Drive: a clip that can't fit would only
+    /// be rejected again. Also returns if a check fails (e.g. offline), so the
+    /// upload attempt itself surfaces whatever the real error is.
+    private func waitForStorage(for chunk: VideoChunk, authManager: GoogleAuthManager) async {
+        while !Task.isCancelled {
+            do {
+                let available = try await nextStorageCheck(authManager: authManager)
+                if (available ?? .max) >= max(chunk.fileSize, 1) { return }
+            } catch {
+                return
+            }
+        }
     }
 
     private func acquireUploadSlot() async {
@@ -204,12 +203,11 @@ class UploadQueueManager {
     /// Clears per-account state when the user signs out.
     func resetAccountState() {
         publicSharingBlocked = false
-        lastQuotaCheck = nil
+        storageChecksWhileFull = 0
     }
 
     /// Creates the session's Drive folder right away (so the alert email can
-    /// carry the link), retrying with backoff. Failures are non-fatal — the
-    /// first chunk upload will try again.
+    /// carry the link), retrying with backoff until it exists.
     func prepareFolder(for session: RecordingSession, authManager: GoogleAuthManager) {
         guard session.driveFolderId == nil, folderPreparers.insert(session.id).inserted else { return }
         Task { @MainActor in
@@ -224,10 +222,6 @@ class UploadQueueManager {
                         continue
                     }
                     attempt += 1
-                    if attempt >= RetryPolicy.maxAttempts {
-                        print("Failed to create Drive folder after \(attempt) attempts: \(error.localizedDescription)")
-                        return
-                    }
                     let delay = RetryPolicy.delay(forAttempt: attempt)
                     print("Drive folder attempt \(attempt) failed, retrying in \(Int(delay))s: \(error.localizedDescription)")
                     await NetworkMonitor.shared.waitForRestoredConnection(upTo: delay)
@@ -240,7 +234,7 @@ class UploadQueueManager {
     /// upload link, which needs a connection and a token; once it has one, the
     /// clip no longer depends on the app running. `delay` is backoff owed from
     /// a background upload that failed.
-    func enqueue(chunk: VideoChunk, session: RecordingSession, authManager: GoogleAuthManager, after delay: TimeInterval = 0) {
+    func enqueue(chunk: VideoChunk, session: RecordingSession, authManager: GoogleAuthManager, after delay: TimeInterval = 0, waitsForStorage: Bool = false) {
         guard !liveUploads.contains(chunk.id) else { return }
         uploadTasks[chunk.id]?.cancel()
         chunk.status = .pending
@@ -251,7 +245,9 @@ class UploadQueueManager {
             if delay > 0 {
                 await NetworkMonitor.shared.waitForRestoredConnection(upTo: delay)
             }
-            var quotaAttempt = 0
+            if waitsForStorage {
+                await self.waitForStorage(for: chunk, authManager: authManager)
+            }
             while true {
                 guard !Task.isCancelled else { return }
                 await acquireUploadSlot()
@@ -274,35 +270,15 @@ class UploadQueueManager {
                 } catch {
                     guard !Task.isCancelled else { return }
                     if case DriveError.storageQuotaExceeded = error {
-                        // Recording keeps going; the chunk stays queued. Freeing
-                        // space usually needs the user to act, so back off
-                        // exponentially, and between attempts just poll the
-                        // (cheap) quota endpoint instead of pushing the whole
-                        // file into a 403 again.
+                        // Recording keeps going; the chunk stays queued. Rather
+                        // than pushing the whole file into a 403 again, wait on
+                        // the (cheap) shared quota check until it fits.
                         chunk.status = .pending
                         chunk.uploadProgress = 0
                         storageExceeded = true
                         sessionStore?.save()
-                        quotaAttempt += 1
-                        let delay = Self.storageRetryDelay(forQuotaAttempt: quotaAttempt)
-                        print("Chunk \(chunk.index + 1) can't upload: Google Drive storage is full. Re-checking in \(Int(delay / 60)) min.")
-                        while true {
-                            guard !Task.isCancelled else { return }
-                            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-                            guard !Task.isCancelled else { return }
-                            do {
-                                let available = try await sharedAvailableBytes(authManager: authManager)
-                                // nil = unlimited quota, always uploadable. Wait
-                                // until this clip fits: a clip that can't fit
-                                // would only be rejected again.
-                                if (available ?? Int64.max) >= max(chunk.fileSize, 1) { break }
-                            } catch {
-                                // Couldn't read the quota (e.g. offline) — fall
-                                // through and let the upload attempt itself
-                                // surface whatever the real error is.
-                                break
-                            }
-                        }
+                        print("Chunk \(chunk.index + 1) can't upload: Google Drive storage is full. Waiting for space.")
+                        await waitForStorage(for: chunk, authManager: authManager)
                         continue
                     }
                     if RetryPolicy.isOffline(error) {
@@ -323,13 +299,7 @@ class UploadQueueManager {
                         await NetworkMonitor.shared.waitForRestoredConnection(upTo: delay)
                         continue
                     }
-                    let attempt = recordFailedAttempt(for: chunk)
-                    guard attempt < RetryPolicy.maxAttempts else {
-                        markFailed(chunk, after: attempt, error: Self.describe(error))
-                        uploadTasks.removeValue(forKey: chunk.id)
-                        onWorkChanged?()
-                        return
-                    }
+                    let attempt = recordFailedAttempt(for: chunk, error: Self.describe(error))
                     chunk.status = .pending
                     chunk.uploadProgress = 0
                     let delay = RetryPolicy.delay(forAttempt: attempt)
@@ -399,9 +369,13 @@ class UploadQueueManager {
             .appendingPathComponent("UploadRemainders/\(chunkId.uuidString)")
     }
 
-    private func recordFailedAttempt(for chunk: VideoChunk) -> Int {
+    /// Counts a failed try. Tries are never used up: past
+    /// `RetryPolicy.maxAttempts` the clip retries every `RetryPolicy.maxDelay`
+    /// and shows as still trying.
+    private func recordFailedAttempt(for chunk: VideoChunk, error: String) -> Int {
         let attempt = (chunk.uploadAttempts ?? 0) + 1
         chunk.uploadAttempts = attempt
+        chunk.lastUploadError = error
         sessionStore?.save()
         return attempt
     }
@@ -422,21 +396,16 @@ class UploadQueueManager {
         return error.localizedDescription
     }
 
-    private func markFailed(_ chunk: VideoChunk, after attempt: Int, error: String) {
-        chunk.status = .failed
-        chunk.uploadProgress = 0
-        sessionStore?.save()
-        print("Chunk \(chunk.index + 1) failed after \(attempt) attempts: \(error)")
-    }
-
     private func completeUpload(of chunk: VideoChunk, in session: RecordingSession, fileId: String, authManager: GoogleAuthManager) async {
         chunk.status = .uploaded
         chunk.driveFileId = fileId
         chunk.uploadProgress = 1
         chunk.uploadSessionURL = nil
         chunk.uploadAttempts = nil
+        chunk.lastUploadError = nil
         serverErrorStreaks.removeValue(forKey: chunk.id)
         storageExceeded = false
+        storageChecksWhileFull = 0
         sessionStore?.save()
         onChunkUploaded?(chunk)
         await updatePlaylist(session: session, authManager: authManager)
@@ -480,7 +449,7 @@ class UploadQueueManager {
         if let status = finished.statusCode, (try? GoogleDriveService.throwIfQuotaExceeded(data: finished.body, statusCode: status)) == nil {
             storageExceeded = true
             sessionStore?.save()
-            enqueue(chunk: chunk, session: session, authManager: authManager, after: Self.storageRetryInitialDelay)
+            enqueue(chunk: chunk, session: session, authManager: authManager, waitsForStorage: true)
             return
         }
         // A reply with no connection problem behind it still counts, so a
@@ -503,11 +472,7 @@ class UploadQueueManager {
             enqueue(chunk: chunk, session: session, authManager: authManager, after: delay)
             return
         }
-        let attempt = recordFailedAttempt(for: chunk)
-        guard attempt < RetryPolicy.maxAttempts else {
-            markFailed(chunk, after: attempt, error: reason)
-            return
-        }
+        let attempt = recordFailedAttempt(for: chunk, error: reason)
         let delay = RetryPolicy.delay(forAttempt: attempt)
         print("Background upload of chunk \(chunk.index + 1) failed, retrying in \(Int(delay))s: \(reason)")
         enqueue(chunk: chunk, session: session, authManager: authManager, after: delay)
@@ -527,6 +492,7 @@ class UploadQueueManager {
 
     func retryChunk(_ chunk: VideoChunk, session: RecordingSession, authManager: GoogleAuthManager) {
         chunk.uploadAttempts = nil
+        chunk.lastUploadError = nil
         enqueue(chunk: chunk, session: session, authManager: authManager)
     }
 

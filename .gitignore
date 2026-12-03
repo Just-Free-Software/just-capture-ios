@@ -3,6 +3,9 @@ DerivedData/
 .DS_Store
 *.xcuserstate
 
+# API keys (see Config.xcconfig)
+Secrets.xcconfig
+
 # Internal design notes
 CONSIDERATIONS.md
 CLAUDE.md

@@ -26,9 +26,9 @@ struct ChunkTileView: View {
                         .padding(8)
                 }
                 .overlay(alignment: .topTrailing) {
-                    Image(systemName: chunk.status.icon)
+                    Image(systemName: chunk.isStillTrying ? "exclamationmark.arrow.circlepath" : chunk.status.icon)
                         .font(.caption)
-                        .foregroundStyle(chunk.status.color)
+                        .foregroundStyle(chunk.isStillTrying ? Theme.warning : chunk.status.color)
                         .padding(6)
                         .background(.black.opacity(0.4), in: Circle())
                         .padding(4)
@@ -54,7 +54,7 @@ struct ChunkTileView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(chunk.status == .failed ? Theme.record.opacity(0.7) : Theme.stroke, lineWidth: 1)
+                        .strokeBorder(chunk.needsAttention ? Theme.record.opacity(0.7) : Theme.stroke, lineWidth: 1)
                 )
         }
         .buttonStyle(.plain)
@@ -63,15 +63,18 @@ struct ChunkTileView: View {
             if localFileExists {
                 Button("Play", systemImage: "play.fill", action: onPlay)
             }
-            if chunk.status == .failed {
+            if chunk.isStillTrying, let error = chunk.lastUploadError {
+                Text("Still trying. Last error: \(error)")
+            }
+            if chunk.needsAttention {
                 Button("Retry Upload", systemImage: "arrow.clockwise", action: onRetry)
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Clip \(chunk.index + 1), \(Formatters.duration(chunk.duration)), \(chunk.status.label)")
+        .accessibilityLabel("Clip \(chunk.index + 1), \(Formatters.duration(chunk.duration)), \(chunk.isStillTrying ? "Still trying" : chunk.status.label)")
         .accessibilityAddTraits(.isButton)
         .accessibilityActions {
-            if chunk.status == .failed {
+            if chunk.needsAttention {
                 Button("Retry Upload", action: onRetry)
             }
         }
