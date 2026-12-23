@@ -33,8 +33,9 @@ class EmailJob: Identifiable, Codable {
 
     /// Not sent after `RetryPolicy.maxAttempts` tries. Sending never gives up,
     /// but the job is flagged so a lasting problem can be seen and retried now.
+    /// Not while sending: a retry then could send the email twice.
     var isStillTrying: Bool {
-        status != .sent && attempts >= RetryPolicy.maxAttempts
+        status == .pending && attempts >= RetryPolicy.maxAttempts
     }
 
     init(

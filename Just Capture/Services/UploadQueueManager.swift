@@ -207,13 +207,15 @@ class UploadQueueManager {
     }
 
     /// Creates the session's Drive folder right away (so the alert email can
-    /// carry the link), retrying with backoff until it exists.
+    /// carry the link), retrying with backoff until it exists
+    /// or the session is deleted.
     func prepareFolder(for session: RecordingSession, authManager: GoogleAuthManager) {
         guard session.driveFolderId == nil, folderPreparers.insert(session.id).inserted else { return }
         Task { @MainActor in
             defer { folderPreparers.remove(session.id) }
             var attempt = 0
-            while session.driveFolderId == nil {
+            while session.driveFolderId == nil,
+                  sessionStore?.sessions.contains(where: { $0.id == session.id }) == true {
                 do {
                     _ = try await ensureFolder(for: session, authManager: authManager)
                 } catch {
