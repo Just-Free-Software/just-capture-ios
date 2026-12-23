@@ -69,7 +69,7 @@ struct DashboardView: View {
         StatGroup {
             StatView(title: "Recorded", value: Formatters.duration(totalDuration), color: .white)
             StatView(title: "Uploading", value: "\(totalQueued)", color: totalQueued > 0 ? Theme.accent : Theme.secondaryText)
-            StatView(title: "Failed", value: "\(totalFailed)", color: totalFailed > 0 ? Theme.warning : Theme.secondaryText)
+            StatView(title: "Stuck", value: "\(totalFailed)", color: totalFailed > 0 ? Theme.warning : Theme.secondaryText)
         }
         .card()
     }
@@ -238,7 +238,7 @@ struct SessionDetailView: View {
             StatGroup(spacing: 8) {
                 StatView(title: "Uploaded", value: "\(session.uploadedCount)", color: Theme.success)
                 StatView(title: "Queued", value: "\(session.queuedCount)", color: session.queuedCount > 0 ? Theme.accent : Theme.secondaryText)
-                StatView(title: "Failed", value: "\(session.failedCount)", color: session.failedCount > 0 ? Theme.record : Theme.secondaryText)
+                StatView(title: "Stuck", value: "\(session.failedCount)", color: session.failedCount > 0 ? Theme.record : Theme.secondaryText)
             }
 
             if session.totalCount > 0 {
@@ -307,7 +307,7 @@ struct SessionDetailView: View {
         }
         if session.failedCount > 0 {
             Button {
-                for chunk in session.chunks where chunk.status == .failed {
+                for chunk in session.chunks where chunk.needsAttention {
                     uploadManager.retryChunk(chunk, session: session, authManager: authManager)
                 }
             } label: {
@@ -349,7 +349,7 @@ private struct EmailJobRow: View {
         case .pending:
             return job.attempts == 0
                 ? ("Queued", "clock.fill", Theme.warning)
-                : ("Retrying · attempt \(job.attempts)", "clock.arrow.circlepath", Theme.warning)
+                : (job.isStillTrying ? "Still trying · attempt \(job.attempts)" : "Retrying · attempt \(job.attempts)", "clock.arrow.circlepath", Theme.warning)
         case .sending: return ("Sending…", "paperplane.fill", Theme.accent)
         case .sent: return ("Sent \(job.lastAttemptAt?.formatted(date: .omitted, time: .shortened) ?? "")", "checkmark.circle.fill", Theme.success)
         case .failed: return ("Failed after \(job.attempts) attempts", "exclamationmark.triangle.fill", Theme.record)
@@ -370,7 +370,7 @@ private struct EmailJobRow: View {
                     .foregroundStyle(Theme.secondaryText)
             }
             Spacer(minLength: 8)
-            if job.status == .failed {
+            if job.status == .failed || job.isStillTrying {
                 Button("Retry", action: onRetry)
                     .font(.caption.weight(.semibold))
                     .buttonStyle(.glass)

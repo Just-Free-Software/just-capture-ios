@@ -165,8 +165,9 @@ if let accuracy = point.accuracy {
         chunks.filter { $0.status == .uploaded }.count
     }
     
+    /// Clips that failed for good or are still trying after many tries.
     var failedCount: Int {
-        chunks.filter { $0.status == .failed }.count
+        chunks.filter(\.needsAttention).count
     }
     
     var totalCount: Int {

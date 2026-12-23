@@ -21,6 +21,20 @@ class VideoChunk: Identifiable, Codable {
     /// Failed tries while online since the last success or manual retry. Saved
     /// because a failed background upload may not be noticed until a later launch.
     var uploadAttempts: Int?
+    /// Why the last counted try failed, shown once the clip is still trying.
+    var lastUploadError: String?
+
+    /// Has used up `RetryPolicy.maxAttempts` tries without landing. Uploads
+    /// never give up, but past that point a lasting problem (signed out, a
+    /// folder deleted in Drive) is likely, so the clip is flagged.
+    var isStillTrying: Bool {
+        (status == .pending || status == .uploading) && (uploadAttempts ?? 0) >= RetryPolicy.maxAttempts
+    }
+
+    /// Failed for good (its file is gone) or still trying: worth a look.
+    var needsAttention: Bool {
+        status == .failed || isStillTrying
+    }
 
     init(index: Int, localURL: URL, duration: TimeInterval = 0, fileSize: Int64 = 0) {
         self.id = UUID()

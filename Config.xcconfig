@@ -1,0 +1,14 @@
+// Build settings shared by every configuration. Committed.
+//
+// API keys aren't committed: put them in Secrets.xcconfig next to this file
+// (gitignored), e.g.
+//
+//   DRIVE_API_KEY = your-drive-key
+//
+// The key ships inside the app, so treat it as public and restrict it in
+// Cloud Console. Without it, opening Drive folders shared by link reports
+// that no API key is set up.
+
+DRIVE_API_KEY =
+
+#include? "Secrets.xcconfig"

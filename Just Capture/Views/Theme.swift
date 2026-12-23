@@ -262,7 +262,7 @@ extension RecordingSession {
     }
 
     var queuedCount: Int {
-        chunks.filter { $0.status == .pending || $0.status == .uploading }.count
+        chunks.filter { ($0.status == .pending || $0.status == .uploading) && !$0.isStillTrying }.count
     }
 
     var uploadFraction: Double {
@@ -273,7 +273,7 @@ extension RecordingSession {
     var statusSummary: (text: String, icon: String, color: Color) {
         if isActive { return ("Live", "record.circle", Theme.record) }
         if totalCount == 0 { return ("Empty", "tray", Theme.tertiaryText) }
-        if failedCount > 0 { return ("\(failedCount) failed", "exclamationmark.triangle.fill", Theme.warning) }
+        if failedCount > 0 { return ("\(failedCount) stuck", "exclamationmark.triangle.fill", Theme.warning) }
         if queuedCount > 0 { return ("Uploading", "arrow.up.circle.fill", Theme.accent) }
         return ("Backed up", "checkmark.icloud.fill", Theme.success)
     }

@@ -12,6 +12,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		27D7AA013012C459005A739B /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
 		27D766313012C459005A739B /* Just Capture.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Just Capture.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -39,6 +40,7 @@
 		27D766283012C459005A739B = {
 			isa = PBXGroup;
 			children = (
+				27D7AA013012C459005A739B /* Config.xcconfig */,
 				27D766333012C459005A739B /* Just Capture */,
 				27D766323012C459005A739B /* Products */,
 			);
@@ -139,6 +141,7 @@
 /* Begin XCBuildConfiguration section */
 		27D7663A3012C459005A739B /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 27D7AA013012C459005A739B /* Config.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
@@ -203,6 +206,7 @@
 		};
 		27D7663B3012C459005A739B /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 27D7AA013012C459005A739B /* Config.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;

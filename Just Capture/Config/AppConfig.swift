@@ -11,9 +11,12 @@ enum AppConfig {
         "https://www.googleapis.com/auth/userinfo.profile"
     ]
     /// Google Cloud API key used to read folders other people shared as
-    /// "anyone with the link". Restrict it to the Drive API and this app's
-    /// bundle ID in Cloud Console; it ships in the app, so treat it as public.
-    static let driveAPIKey = "AIzaSyBRjrEWpSUE80PWNgTGPUPFS-uw1WzYJag"
+    /// "anyone with the link". Set as `DRIVE_API_KEY` in Secrets.xcconfig,
+    /// which isn't committed, and passed in through Info.plist. Restrict it to
+    /// the Drive API and this app's bundle ID in Cloud Console; it ships in
+    /// the app, so treat it as public.
+    static let driveAPIKey = (Bundle.main.object(forInfoDictionaryKey: "DriveAPIKey") as? String)?
+        .trimmingCharacters(in: .whitespaces) ?? ""
     static let defaultChunkDuration: TimeInterval = 10
     static let maxConcurrentUploads: Int = 2
     static let videoWidth: Int = 1920
