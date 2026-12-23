@@ -157,6 +157,23 @@ if let accuracy = point.accuracy {
         return lines.joined(separator: "\n")
     }
     
+    /// Forgets a Drive folder that's gone, so a new one is made. Clips already
+    /// uploaded went with it: they stay marked uploaded, but lose their file
+    /// ids so the new folder's playlist doesn't list them. Anyone who was sent
+    /// a link still needs the new folder shared.
+    func forgetDriveFolder() {
+        driveFolderId = nil
+        driveFolderLink = nil
+        if driveFolderShared != nil { driveFolderShared = false }
+        playlistFileId = nil
+        locationFileId = nil
+        uploadedLocationText = nil
+        for chunk in chunks {
+            chunk.driveFileId = nil
+            chunk.uploadSessionURL = nil
+        }
+    }
+
     var folderName: String {
         "Session \(id)"
     }

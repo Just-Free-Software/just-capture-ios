@@ -41,6 +41,9 @@ class UploadQueueManager {
     /// recording start and the first chunk uploads each create their own
     /// folder and the session's clips end up split across several folders.
     private var folderTasks: [String: Task<String, Error>] = [:]
+    /// Drive folders known to still accept clips. Each is checked once before
+    /// its first upload, and again after anything suggests it may be gone.
+    private var usableFolders: Set<String> = []
     /// One in-flight folder-sharing request per session, so parallel uploads
     /// don't each send their own permission request.
     private var shareTasks: [String: Task<Void, Never>] = [:]
@@ -123,6 +126,7 @@ class UploadQueueManager {
         let task = Task { @MainActor in
             let token = try await authManager.validAccessToken()
             let result = try await GoogleDriveService.createFolder(name: session.folderName, accessToken: token)
+            self.usableFolders.insert(result.folderId)
             session.driveFolderId = result.folderId
             session.driveFolderLink = result.webViewLink
             self.sessionStore?.save()
@@ -136,6 +140,32 @@ class UploadQueueManager {
         folderTasks[session.id] = task
         defer { folderTasks.removeValue(forKey: session.id) }
         return try await task.value
+    }
+
+    /// Like `ensureFolder`, but replaces a folder that was deleted in Drive or
+    /// belongs to an account that has since signed out. Clips would otherwise
+    /// retry it forever. Only used for clips: a location update alone
+    /// shouldn't bring back a folder someone deleted.
+    private func ensureUsableFolder(for session: RecordingSession, authManager: GoogleAuthManager) async throws -> String {
+        while let id = session.driveFolderId, !usableFolders.contains(id) {
+            let token = try await authManager.validAccessToken()
+            if try await GoogleDriveService.folderAcceptsFiles(folderId: id, accessToken: token) {
+                usableFolders.insert(id)
+            } else if session.driveFolderId == id {
+                // Otherwise another clip replaced it while this one was checking.
+                print("The Drive folder for \(session.id) is gone; making a new one")
+                session.forgetDriveFolder()
+                sessionStore?.save()
+            }
+        }
+        return try await ensureFolder(for: session, authManager: authManager)
+    }
+
+    /// After Drive refuses a clip, possibly because of its folder, has the
+    /// folder checked before the next try.
+    private func recheckFolder(of session: RecordingSession, afterStatus status: Int?) {
+        guard status == 403 || status == 404, let id = session.driveFolderId else { return }
+        usableFolders.remove(id)
     }
 
     /// Marks the session's folder for link sharing because an email is about to
@@ -204,6 +234,7 @@ class UploadQueueManager {
     func resetAccountState() {
         publicSharingBlocked = false
         storageChecksWhileFull = 0
+        usableFolders = []
     }
 
     /// Creates the session's Drive folder right away (so the alert email can
@@ -301,6 +332,9 @@ class UploadQueueManager {
                         await NetworkMonitor.shared.waitForRestoredConnection(upTo: delay)
                         continue
                     }
+                    if case DriveError.uploadFailed(let status, _) = error {
+                        recheckFolder(of: session, afterStatus: status)
+                    }
                     let attempt = recordFailedAttempt(for: chunk, error: Self.describe(error))
                     chunk.status = .pending
                     chunk.uploadProgress = 0
@@ -317,7 +351,7 @@ class UploadQueueManager {
     /// Returns the file's id if Drive turns out to have the whole clip already.
     private func handOffToBackgroundSession(chunk: VideoChunk, session: RecordingSession, authManager: GoogleAuthManager) async throws -> String? {
         guard let transfers else { throw URLError(.cannotConnectToHost) }
-        let folderId = try await ensureFolder(for: session, authManager: authManager)
+        let folderId = try await ensureUsableFolder(for: session, authManager: authManager)
         let attributes = try FileManager.default.attributesOfItem(atPath: chunk.localURL.path)
         let fileSize = (attributes[.size] as? Int64) ?? chunk.fileSize
 
@@ -439,6 +473,12 @@ class UploadQueueManager {
 
         if let status = finished.statusCode, (200...299).contains(status),
            let fileId = GoogleDriveService.uploadedFileId(from: finished.body) {
+            // Its link was dropped with a Drive folder that's gone, so it went
+            // to the old folder.
+            if chunk.uploadSessionURL == nil {
+                enqueue(chunk: chunk, session: session, authManager: authManager)
+                return
+            }
             Task { await completeUpload(of: chunk, in: session, fileId: fileId, authManager: authManager) }
             return
         }
@@ -474,6 +514,7 @@ class UploadQueueManager {
             enqueue(chunk: chunk, session: session, authManager: authManager, after: delay)
             return
         }
+        recheckFolder(of: session, afterStatus: finished.statusCode)
         let attempt = recordFailedAttempt(for: chunk, error: reason)
         let delay = RetryPolicy.delay(forAttempt: attempt)
         print("Background upload of chunk \(chunk.index + 1) failed, retrying in \(Int(delay))s: \(reason)")
@@ -521,6 +562,8 @@ class UploadQueueManager {
     /// retries location files. The caller limits how often that happens.
     func resumePendingUploads(authManager: GoogleAuthManager, retryFailed: Bool) {
         guard let sessions = sessionStore?.sessions else { return }
+        // Folders may have been deleted in Drive since they were checked.
+        if retryFailed { usableFolders = [] }
         var changed = false
         for session in sessions {
             for chunk in session.chunks where chunk.status != .uploaded && uploadTasks[chunk.id] == nil && !liveUploads.contains(chunk.id) {
@@ -604,6 +647,7 @@ class UploadQueueManager {
             
             let content = generatePlaylistContent(for: session)
             let fileId = try await GoogleDriveService.uploadOrUpdatePlaylist(content: content, folderId: folderId, existingFileId: session.playlistFileId, accessToken: token)
+            guard session.driveFolderId == folderId else { return }
             session.playlistFileId = fileId
             sessionStore?.save()
         } catch {
@@ -617,7 +661,9 @@ class UploadQueueManager {
               let folderId = session.driveFolderId else { return }
         do {
             let token = try await authManager.validAccessToken()
-            session.locationFileId = try await GoogleDriveService.uploadOrUpdateTextFile(name: "location.txt", mimeType: "text/plain", content: content, folderId: folderId, existingFileId: session.locationFileId, accessToken: token)
+            let fileId = try await GoogleDriveService.uploadOrUpdateTextFile(name: "location.txt", mimeType: "text/plain", content: content, folderId: folderId, existingFileId: session.locationFileId, accessToken: token)
+            guard session.driveFolderId == folderId else { return }
+            session.locationFileId = fileId
             session.uploadedLocationText = content
             sessionStore?.save()
         } catch {

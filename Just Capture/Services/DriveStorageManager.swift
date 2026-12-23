@@ -26,7 +26,7 @@ final class DriveStorageManager {
     /// Set on every attempt, successful or not, so a failing quota request
     /// is still throttled to once per `quotaRefreshInterval`.
     private var lastRefreshAttempt: Date?
-    private var isRefreshing = false
+    private(set) var isRefreshing = false
     private var lastLocalUpload: Date?
     private(set) var forcedOutOfStorage = false
     weak var sessionStore: SessionStore?

@@ -122,6 +122,32 @@ enum GoogleDriveService {
         return (id, webViewLink)
     }
 
+    /// Whether clips can still be added to a folder this app made. False once
+    /// it's been deleted or put in the trash, or if it belongs to a different
+    /// account. Throws if Drive couldn't say.
+    static func folderAcceptsFiles(folderId: String, accessToken: String) async throws -> Bool {
+        guard let url = URL(string: "https://www.googleapis.com/drive/v3/files/\(folderId)?fields=trashed,capabilities(canAddChildren)") else { throw URLError(.badURL) }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw URLError(.badServerResponse) }
+        let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        if status == 404 { return false }
+        if status == 403 {
+            // Drive's reasons for refusing a folder that belongs to another account.
+            let errors = (json?["error"] as? [String: Any])?["errors"] as? [[String: Any]] ?? []
+            let reasons = errors.compactMap { $0["reason"] as? String }
+            if reasons.contains("appNotAuthorizedToFile") || reasons.contains("insufficientFilePermissions") { return false }
+        }
+        guard (200...299).contains(status) else {
+            throw DriveError.uploadFailed(status: status, reason: errorReason(from: data))
+        }
+        guard let json else { throw URLError(.badServerResponse) }
+        let canAdd = (json["capabilities"] as? [String: Any])?["canAddChildren"] as? Bool
+        return json["trashed"] as? Bool != true && canAdd != false
+    }
+
     /// Makes a file or folder readable by anyone with its link. Files inside a
     /// folder inherit this, so the alert email's link opens for recipients
     /// without them having to request access.

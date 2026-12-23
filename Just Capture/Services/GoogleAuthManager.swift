@@ -3,6 +3,14 @@ import UIKit
 import GoogleSignIn
 import Observation
 
+enum SignInError: LocalizedError {
+    case missingPermissions
+
+    var errorDescription: String? {
+        "Just Capture needs permission to save to Google Drive and send email from Gmail. Sign in again and allow both."
+    }
+}
+
 @Observable
 class GoogleAuthManager {
     private(set) var isSignedIn: Bool = false
@@ -35,7 +43,13 @@ class GoogleAuthManager {
             defer { restoreTask = nil }
             do {
                 let user = try await GIDSignIn.sharedInstance.restorePreviousSignIn()
-                updateState(with: user)
+                // Signed in by a version that didn't check.
+                if Self.isMissingPermissions(user) {
+                    print("The saved sign-in is missing permissions; signing out")
+                    signOut()
+                } else {
+                    updateState(with: user)
+                }
             } catch {
                 if Self.needsNewSignIn(after: error) || !GIDSignIn.sharedInstance.hasPreviousSignIn() {
                     isSignedIn = false
@@ -62,6 +76,12 @@ class GoogleAuthManager {
         }
         // AppAuth's domain for errors returned by Google's token endpoint.
         return error.domain == "org.openid.appauth.oauth_token"
+    }
+
+    /// Nothing listed means the SDK doesn't know, which isn't a refusal.
+    private static func isMissingPermissions(_ user: GIDGoogleUser) -> Bool {
+        guard let granted = user.grantedScopes else { return false }
+        return !AppConfig.requiredScopes.isSubset(of: granted)
     }
 
     /// Whether a saved sign-in exists that hasn't been restored, for example
@@ -92,6 +112,12 @@ class GoogleAuthManager {
             hint: nil,
             additionalScopes: AppConfig.oauthScopes
         )
+        // The consent screen can let people untick a permission, so don't half
+        // sign in.
+        if Self.isMissingPermissions(result.user) {
+            signOut()
+            throw SignInError.missingPermissions
+        }
         self.updateState(with: result.user)
     }
     

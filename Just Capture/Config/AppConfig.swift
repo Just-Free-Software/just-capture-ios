@@ -10,6 +10,12 @@ enum AppConfig {
         "https://www.googleapis.com/auth/userinfo.email",
         "https://www.googleapis.com/auth/userinfo.profile"
     ]
+    /// Without these the app can't do its job, and the consent screen lets
+    /// people untick them.
+    static let requiredScopes: Set<String> = [
+        "https://www.googleapis.com/auth/drive.file",
+        "https://www.googleapis.com/auth/gmail.send"
+    ]
     /// Google Cloud API key used to read folders other people shared as
     /// "anyone with the link". Set as `DRIVE_API_KEY` in Secrets.xcconfig,
     /// which isn't committed, and passed in through Info.plist. Restrict it to
