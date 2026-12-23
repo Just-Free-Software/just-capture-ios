@@ -21,6 +21,7 @@ struct RecordingView: View {
     @State private var showLowStorageConfirm = false
     @State private var deviceFreeBytes: Int64?
     @State private var showOutOfStorageAlert = false
+    @State private var isRecheckingFullDrive = false
     @State private var storageEmailSentForSessionId: String?
     @AppStorage("hideSendClipTip") private var hideSendClipTip = false
     @State private var sendClipTipDismissed = false
@@ -580,17 +581,35 @@ struct RecordingView: View {
         }
     }
     
+    /// Recording mustn't wait on the network, so this goes by the last known
+    /// figure and updates it alongside. Only a full Drive, which refuses to
+    /// record, waits a moment in case space was freed.
     private func attemptStartRecording() {
+        guard !isRecheckingFullDrive else { return }
+        Task { await driveStorageManager.refresh(authManager: authManager) }
+        guard driveStorageManager.state == .out else {
+            startOrWarn()
+            return
+        }
+        isRecheckingFullDrive = true
         Task { @MainActor in
-            await driveStorageManager.refresh(authManager: authManager)
-            switch driveStorageManager.state {
-            case .out:
-                showOutOfStorageAlert = true
-            case .low:
-                showLowStorageConfirm = true
-            case .ok, .unlimited, .unavailable:
-                startRecording()
-            }
+            defer { isRecheckingFullDrive = false }
+            let deadline = Date().addingTimeInterval(3)
+            repeat {
+                try? await Task.sleep(for: .milliseconds(100))
+            } while driveStorageManager.isRefreshing && Date() < deadline
+            startOrWarn()
+        }
+    }
+
+    private func startOrWarn() {
+        switch driveStorageManager.state {
+        case .out:
+            showOutOfStorageAlert = true
+        case .low:
+            showLowStorageConfirm = true
+        case .ok, .unlimited, .unavailable:
+            startRecording()
         }
     }
     

@@ -95,7 +95,8 @@ class DriveSessionDownloader {
         self.localClips = localClips
         self.locationText = locationText
         if let manifest = Self.loadManifest(folderId: folderId, source: source) {
-            segments = manifest.segments
+            // Saved by a version that didn't check names.
+            segments = manifest.segments.filter { Self.isSafeFileName($0.fileName) }
             folderName = manifest.folderName
             if locationText == nil { self.locationText = manifest.locationText }
         }
@@ -194,7 +195,7 @@ class DriveSessionDownloader {
         let merged = list + extra
         // Recorded clips are named chunk_N.mp4; put them back in order. If
         // any name doesn't fit that, leave Drive's order alone.
-        guard merged.allSatisfy({ Self.chunkIndex($0.fileName) != .max }) else { return merged }
+        guard merged.allSatisfy({ $0.fileName.hasPrefix("chunk_") && Self.chunkIndex($0.fileName) != .max }) else { return merged }
         return merged.sorted { Self.chunkIndex($0.fileName) < Self.chunkIndex($1.fileName) }
     }
 
@@ -265,7 +266,7 @@ class DriveSessionDownloader {
             try await resolveFolderName(authManager: authManager)
             let files = try await GoogleDriveService.listFiles(inFolder: folderId, access: access(authManager))
             recordRemote(files)
-            let ordered = try await orderedSegments(in: files, access: access(authManager))
+            let ordered = Self.withLocalNames(try await orderedSegments(in: files, access: access(authManager)))
             guard !ordered.isEmpty else {
                 sync = .failed("This folder has no clips yet.")
                 return
@@ -359,8 +360,33 @@ class DriveSessionDownloader {
                 guard let url = URL(string: line) else { return nil }
                 let parts = url.pathComponents
                 guard let filesIndex = parts.lastIndex(of: "files"), filesIndex + 1 < parts.count else { return nil }
-                return parts[filesIndex + 1]
+                let id = parts[filesIndex + 1]
+                return isFileId(id) ? id : nil
             }
+    }
+
+    /// Anything outside the characters Drive ids are made of isn't an id.
+    private static func isFileId(_ text: String) -> Bool {
+        !text.isEmpty && text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+    }
+
+    /// Names in a shared folder are chosen by whoever shared it, and one like
+    /// `../../sessions.json` would be saved over the app's own files.
+    static func isSafeFileName(_ name: String) -> Bool {
+        name.hasSuffix(".mp4") && !name.hasPrefix(".") && name.utf8.count <= 200
+            && !name.unicodeScalars.contains { $0 == "/" || $0.properties.generalCategory == .control }
+    }
+
+    /// Gives each clip a file name to be saved under: its name on Drive if
+    /// that's safe and no earlier clip has it, otherwise one made from its id.
+    static func withLocalNames(_ segments: [Segment]) -> [Segment] {
+        var used: Set<String> = []
+        return segments.map { segment in
+            if isSafeFileName(segment.fileName), used.insert(segment.fileName).inserted { return segment }
+            let name = "\(segment.fileId).mp4"
+            used.insert(name)
+            return Segment(fileId: segment.fileId, fileName: name, size: segment.size)
+        }
     }
 
     private static func chunkIndex(_ name: String) -> Int {
