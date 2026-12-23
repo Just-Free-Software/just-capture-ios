@@ -22,6 +22,17 @@ struct ContentView: View {
     @AppStorage("emailAlertsEnabled") private var emailAlertsEnabled: Bool = true
     @AppStorage("emailRecipients") private var emailRecipients: String = ""
     @State private var settingsScrollTarget: SettingsSection?
+
+    private static let offlineSignInMessage =
+        "You're offline. Connect to Wi-Fi or mobile data to sign in with Google."
+    /// URL errors that mean there's no usable connection, as opposed to a
+    /// problem with Google or the app.
+    private static let offlineErrorCodes: Set<Int> = [
+        URLError.notConnectedToInternet.rawValue,
+        URLError.networkConnectionLost.rawValue,
+        URLError.dataNotAllowed.rawValue,
+        URLError.internationalRoamingOff.rawValue,
+    ]
     
     var body: some View {
         content
@@ -108,12 +119,26 @@ struct ContentView: View {
             }
         } else {
             SignInView(isAuthenticating: authManager.isAuthenticating) {
+                // Offline, Google's sign-in page can't load, and closing it
+                // reads as a cancel, so say why before it opens.
+                guard NetworkMonitor.shared.isOnline else {
+                    signInError = Self.offlineSignInMessage
+                    return
+                }
                 Task {
                     do {
                         try await authManager.signIn()
                     } catch {
-                        // User-cancelled sign-in isn't worth an alert.
-                        if (error as NSError).code != GIDSignInError.canceled.rawValue {
+                        let error = error as NSError
+                        let isOfflineError = error.domain == NSURLErrorDomain
+                            && Self.offlineErrorCodes.contains(error.code)
+                        if isOfflineError || !NetworkMonitor.shared.isOnline {
+                            // Includes a connection lost while the page was open.
+                            signInError = Self.offlineSignInMessage
+                        } else if error.domain == kGIDSignInErrorDomain,
+                                  error.code == GIDSignInError.canceled.rawValue {
+                            // User-cancelled sign-in isn't worth an alert.
+                        } else {
                             signInError = error.localizedDescription
                         }
                     }
