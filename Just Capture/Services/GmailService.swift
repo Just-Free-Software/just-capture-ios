@@ -100,7 +100,7 @@ enum GmailService {
         }
         
         if let link = driveFolderLink, !link.isEmpty {
-            let driveHtml = "<p><a href=\"\(escapeHTML(link))\">View the live recording on Google Drive</a></p>"
+            let driveHtml = "<p><a href=\"\(escapeHTML(link))\">View the recording on Google Drive</a></p>"
             template = template.replacingOccurrences(of: "{{DRIVE_LINK_SECTION}}", with: driveHtml)
         } else {
             template = template.replacingOccurrences(of: "{{DRIVE_LINK_SECTION}}", with: "")
