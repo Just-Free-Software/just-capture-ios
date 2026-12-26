@@ -143,13 +143,18 @@ class CameraManager: NSObject {
     /// Applies orientation, stabilization and mirroring to the video output's
     /// connection and hands the recorder matching encoder settings. The
     /// connection is rebuilt whenever the video input changes, so this must
-    /// run after every camera flip too.
+    /// run after every camera flip too, and only once per connection, since
+    /// the rotation is worked out from the angle a new one starts at.
     nonisolated private func configureVideoConnection(mirrored: Bool) {
         if let connection = videoDataOutput.connection(with: .video) {
             // Rotating here (not with a track transform) makes the frames
             // themselves upright, so every player shows them the right way up.
-            if connection.isVideoRotationAngleSupported(90) {
-                connection.videoRotationAngle = 90
+            // A new connection starts at the angle that gives landscape frames,
+            // which depends on how the sensor is mounted (0 for most cameras,
+            // 270 for the iPhone 17's front one). Upright is a quarter turn on.
+            let uprightAngle = (connection.videoRotationAngle + 90).truncatingRemainder(dividingBy: 360)
+            if connection.isVideoRotationAngleSupported(uprightAngle) {
+                connection.videoRotationAngle = uprightAngle
             }
             if connection.isVideoStabilizationSupported {
                 connection.preferredVideoStabilizationMode = .auto

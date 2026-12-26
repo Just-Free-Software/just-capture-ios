@@ -235,12 +235,48 @@ nonisolated final class ChunkRecorder: NSObject, @unchecked Sendable {
             if let data = try? JSONEncoder().encode(marker) {
                 try? data.write(to: url)
             }
+            self.keepFootage(of: segment.url, marker: url)
         }
+    }
+
+    /// Gives the footage being written a second name (a hard link, so it takes
+    /// no extra space). AVFoundation writes to a hidden `<name>.sb-<random>`
+    /// file, and iOS deletes that file the moment the app dies, which would
+    /// leave `ClipRecovery` with nothing. The name starts with the `.partial`
+    /// file's so recovery finds it. Runs on `finishQueue`.
+    private func keepFootage(of partial: URL, marker: URL, triesLeft: Int = 20) {
+        let fileManager = FileManager.default
+        // Without a marker the chunk is already finished.
+        guard fileManager.fileExists(atPath: marker.path) else { return }
+        let hiddenPrefix = partial.lastPathComponent + ".sb-"
+        let names = (try? fileManager.contentsOfDirectory(atPath: partial.deletingLastPathComponent().path)) ?? []
+        if let name = names.first(where: { $0.hasPrefix(hiddenPrefix) }) {
+            let hidden = partial.deletingLastPathComponent().appendingPathComponent(name)
+            do {
+                try fileManager.linkItem(at: hidden, to: Self.keptFootageURL(for: partial))
+                return
+            } catch {
+                print("Couldn't link a clip's footage: \(error.localizedDescription)")
+            }
+        }
+        // The hidden file may not be there yet when a writer has just started.
+        guard triesLeft > 0 else { return }
+        finishQueue.asyncAfter(deadline: .now() + 0.1) {
+            self.keepFootage(of: partial, marker: marker, triesLeft: triesLeft - 1)
+        }
+    }
+
+    private static func keptFootageURL(for partial: URL) -> URL {
+        partial.appendingPathExtension("footage")
     }
 
     private func removeMarker(for segment: Segment) {
         let url = markerURL(for: segment)
-        finishQueue.async { try? FileManager.default.removeItem(at: url) }
+        let footage = Self.keptFootageURL(for: segment.url)
+        finishQueue.async {
+            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: footage)
+        }
     }
 
     /// Builds the next chunk's writer ahead of the cut. Creating a writer and
