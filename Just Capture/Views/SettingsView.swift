@@ -116,6 +116,8 @@ struct SettingsView: View {
                     } footer: {
                         Text("Just Capture doesn't contact emergency services. If you're in danger, call your local emergency number.")
                     }
+
+                    signOutSection
                 }
                 .navigationTitle("Settings")
                 // The title row at the top of the form replaces the bar, so the
@@ -219,7 +221,20 @@ struct SettingsView: View {
                 }
             }
             .padding(.vertical, 2)
+        } header: {
+            Text("Account")
+        } footer: {
+            if uploadManager.publicSharingBlocked {
+                Label("This account doesn't allow public links, so the people you notify won't be able to open your videos. This is usually a work or school account policy. Sign in with a personal Google account instead.", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Theme.warning)
+            }
+        }
+    }
 
+    /// Last, away from everything else, since signing out by mistake ends a
+    /// recording and can't be undone without a connection.
+    private var signOutSection: some View {
+        Section {
             Button("Sign Out", role: .destructive) {
                 showSignOutConfirm = true
             }
@@ -228,14 +243,7 @@ struct SettingsView: View {
             .confirmationDialog("Sign out of Google?", isPresented: $showSignOutConfirm, titleVisibility: .visible) {
                 Button("Sign Out", role: .destructive) { authManager.signOut() }
             } message: {
-                Text("Recording stops, and uploads and notification emails pause until you sign back in.")
-            }
-        } header: {
-            Text("Account")
-        } footer: {
-            if uploadManager.publicSharingBlocked {
-                Label("This account doesn't allow public links, so the people you notify won't be able to open your videos. This is usually a work or school account policy. Sign in with a personal Google account instead.", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(Theme.warning)
+                Text("You can't record or upload until you sign back in.")
             }
         }
     }

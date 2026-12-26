@@ -159,6 +159,9 @@ struct ContentView: View {
 private struct SignInView: View {
     let isAuthenticating: Bool
     let onSignIn: () -> Void
+
+    /// Shared by the feature list and the button, so their edges line up.
+    private static let sideMargin: CGFloat = 36
     
     var body: some View {
         ZStack {
@@ -206,7 +209,7 @@ private struct SignInView: View {
                     feature("envelope.badge.fill", "Emails your recipients a link to the Drive folder")
                 }
                 .padding(.top, 40)
-                .padding(.horizontal, 36)
+                .padding(.horizontal, Self.sideMargin)
                 
                 Spacer()
                 
@@ -243,7 +246,7 @@ private struct SignInView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(isAuthenticating)
-                .padding(.horizontal, 24)
+                .padding(.horizontal, Self.sideMargin)
                 .padding(.bottom, 24)
             }
         }
