@@ -78,9 +78,9 @@ enum ClipRecovery {
 
     /// The file actually holding a clip's footage. With
     /// `shouldOptimizeForNetworkUse` on, AVFoundation leaves the output file
-    /// empty until finishing and writes to `<name>.sb-<random>` beside it. That
-    /// name is undocumented, so this looks for whichever file has the data
-    /// rather than for that exact pattern.
+    /// empty until finishing and writes to `<name>.sb-<random>` beside it. iOS
+    /// deletes that file when the app dies, so `ChunkRecorder` links it as
+    /// `<name>.footage`. This takes whichever file has the data.
     private static func largestFile(startingWith prefix: String, in directory: URL) -> URL? {
         let keys: [URLResourceKey] = [.fileSizeKey]
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys)) ?? []
